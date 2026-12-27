@@ -1,0 +1,78 @@
+name: Build APK
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Extract zip if settings.gradle is missing
+        run: |
+          if [ -z "$(find . -name settings.gradle -not -path './.git/*' -print -quit)" ]; then
+            echo "settings.gradle not found, looking for a zip file..."
+            ZIP="$(find . -iname '*.zip' -not -path './.git/*' -print -quit)"
+            if [ -z "$ZIP" ]; then
+              echo "ERROR: no settings.gradle and no zip file in the repository"
+              ls -R . | head -n 100
+              exit 1
+            fi
+            echo "Extracting: $ZIP"
+            mkdir -p extracted
+            unzip -q -o "$ZIP" -d extracted
+          else
+            echo "settings.gradle already exists, no extraction needed"
+          fi
+
+      - name: Find project directory
+        run: |
+          SETTINGS="$(find . -name settings.gradle -not -path './.git/*' -print -quit)"
+          if [ -z "$SETTINGS" ]; then
+            echo "ERROR: settings.gradle not found even after extraction"
+            ls -R . | head -n 100
+            exit 1
+          fi
+          PROJECT_DIR="$(dirname "$SETTINGS")"
+          echo "Project directory: $PROJECT_DIR"
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+
+      - name: Build debug APK
+        run: |
+          cd "$PROJECT_DIR"
+          gradle assembleDebug --no-daemon
+
+      - name: Copy APK to out folder
+        run: |
+          mkdir -p out
+          find . -path '*/build/outputs/apk/debug/*.apk' -not -path './out/*' -exec cp {} out/ \;
+          ls -la out
+          if [ -z "$(ls -A out)" ]; then
+            echo "ERROR: no APK was produced"
+            exit 1
+          fi
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: PLAYER SAYNA S-APK
+          path: out/*.apk
